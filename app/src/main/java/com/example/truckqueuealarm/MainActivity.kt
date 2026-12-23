@@ -1602,7 +1602,7 @@ class MainActivity : Activity(), SensorEventListener {
                 if (overThresholdStartMs == 0L) overThresholdStartMs = now
                 if (now - overThresholdStartMs >= confirmMs) {
                     startAlarm()
-                    statusText.text = "ALARMĂ! $lastAiMatchSummary | Mișcare %.1f%%".format(maxScore)
+                    statusText.text = "ALARMĂ! %s | Mișcare %.1f%%".format(lastAiMatchSummary, maxScore)
                     return
                 }
             } else {
@@ -1745,7 +1745,10 @@ class MainActivity : Activity(), SensorEventListener {
         mainHandler.removeCallbacks(previewAiRunnable)
         overlayView.alarmTriggered = true
         overlayView.invalidate()
-        setScreenBrightness(1.0f)
+        try {
+            setScreenBrightness(1.0f)
+        } catch (_: Exception) {
+        }
         btnStopAlarm.visibility = View.VISIBLE
         btnStopAlarm.text = "OPREȘTE ALARMA (ține apăsat 1s)"
         btnArm.isEnabled = false
@@ -1755,49 +1758,59 @@ class MainActivity : Activity(), SensorEventListener {
                 prevInterruptionFilter = notificationManager.currentInterruptionFilter
                 notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
             }
-        } catch (_: SecurityException) {
+        } catch (_: Exception) {
         }
         try {
             prevAlarmVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
             val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
             audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maxVol, 0)
-        } catch (_: SecurityException) {
+        } catch (_: Exception) {
         }
 
-        getVibrator()?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 200), 0))
+        try {
+            getVibrator()?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 200), 0))
+        } catch (_: Exception) {
+        }
 
         val thread = Thread {
-            val sampleRate = 22050
+            val sampleRate = 44100
             val minBuf = AudioTrack.getMinBufferSize(
                 sampleRate,
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
             )
             val chunkSamples = sampleRate / 10
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(maxOf(minBuf, chunkSamples * 4))
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-
+            val bufSize = if (minBuf > 0) maxOf(minBuf, chunkSamples * 4) else chunkSamples * 4
+            var track: AudioTrack? = null
             val buffer = ShortArray(chunkSamples)
             var phase = 0.0
             var sampleIndex = 0L
 
             try {
-                track.play()
+                val createdTrack = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(bufSize)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                track = createdTrack
+
+                if (createdTrack.state != AudioTrack.STATE_INITIALIZED) {
+                    throw IllegalStateException("AudioTrack neinițializat (state=${createdTrack.state})")
+                }
+
+                createdTrack.play()
                 while (alarmActive) {
                     for (i in 0 until chunkSamples) {
                         val freq = if ((sampleIndex / (sampleRate / 3)) % 2L == 0L) 880.0 else 1520.0
@@ -1812,15 +1825,28 @@ class MainActivity : Activity(), SensorEventListener {
                         buffer[i] = (shaped * Short.MAX_VALUE).toInt().toShort()
                         sampleIndex++
                     }
-                    track.write(buffer, 0, chunkSamples)
+                    val written = createdTrack.write(buffer, 0, chunkSamples)
+                    if (written < 0) {
+                        throw IllegalStateException("AudioTrack.write eșuat (cod $written)")
+                    }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (alarmActive && !isFinishing && !isDestroyed) {
+                        statusText.text = "Eroare sunet: ${e.javaClass.simpleName}: ${e.message}"
+                    }
+                }
             } finally {
                 try {
-                    track.stop()
+                    if (track?.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        track?.stop()
+                    }
                 } catch (_: Exception) {
                 }
-                track.release()
+                try {
+                    track?.release()
+                } catch (_: Exception) {
+                }
             }
         }
         alarmThread = thread
@@ -1835,21 +1861,24 @@ class MainActivity : Activity(), SensorEventListener {
         } catch (_: InterruptedException) {
         }
         alarmThread = null
-        getVibrator()?.cancel()
+        try {
+            getVibrator()?.cancel()
+        } catch (_: Exception) {
+        }
         btnStopAlarm.visibility = View.GONE
         btnArm.isEnabled = true
 
         if (prevAlarmVolume >= 0) {
             try {
                 audioManager.setStreamVolume(AudioManager.STREAM_ALARM, prevAlarmVolume, 0)
-            } catch (_: SecurityException) {
+            } catch (_: Exception) {
             }
             prevAlarmVolume = -1
         }
         if (prevInterruptionFilter >= 0 && notificationManager.isNotificationPolicyAccessGranted) {
             try {
                 notificationManager.setInterruptionFilter(prevInterruptionFilter)
-            } catch (_: SecurityException) {
+            } catch (_: Exception) {
             }
             prevInterruptionFilter = -1
         }
