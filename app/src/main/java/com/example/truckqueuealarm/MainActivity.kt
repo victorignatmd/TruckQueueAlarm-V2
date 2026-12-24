@@ -2,6 +2,7 @@ package com.example.truckqueuealarm
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -108,11 +109,13 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var cbPerson: CheckBox
     private lateinit var cbVehicle: CheckBox
     private lateinit var cbAnimal: CheckBox
+    private lateinit var aiHint: TextView
     private lateinit var labelAiConf: TextView
     private lateinit var seekAiConf: SeekBar
     private lateinit var labelSensitivity: TextView
     private lateinit var labelDebounce: TextView
     private lateinit var labelGyro: TextView
+    private lateinit var btnLanguage: Button
     private val zoomButtons = linkedMapOf<String, Button>()
 
     private lateinit var cameraManager: CameraManager
@@ -203,7 +206,7 @@ class MainActivity : Activity(), SensorEventListener {
     private val stopHoldRunnable = Runnable {
         stopHoldTriggered = true
         stopAlarm()
-        disarm("Alarmă oprită manual")
+        disarm(AppStrings.get().disarmManualStop)
     }
 
     private val analysisRunnable = object : Runnable {
@@ -269,6 +272,8 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     private fun loadPrefs() {
+        AppStrings.current = AppLang.fromCode(prefs.getString("lang", null))
+            ?: AppStrings.detectSystemLanguage()
         gridMode = prefs.getBoolean("grid_mode", false)
         gridCols = prefs.getInt("grid_cols", 4).coerceIn(2, 12)
         gridRows = prefs.getInt("grid_rows", 6).coerceIn(2, 16)
@@ -325,13 +330,13 @@ class MainActivity : Activity(), SensorEventListener {
                 if (err == null) {
                     aiReady = true
                     aiError = null
-                    aiStatusText.text = "AI gata (offline: COCO)"
+                    aiStatusText.text = AppStrings.get().aiReady
                     aiStatusText.setTextColor(Color.parseColor("#00E676"))
                     schedulePreviewAiIfNeeded()
                 } else {
                     aiReady = false
                     aiError = err
-                    aiStatusText.text = "Eroare AI: $err"
+                    aiStatusText.text = AppStrings.get().aiErrorFmt.format(err)
                     aiStatusText.setTextColor(Color.parseColor("#FF5252"))
                 }
             }
@@ -361,7 +366,7 @@ class MainActivity : Activity(), SensorEventListener {
                 savePrefs()
                 if (!armed) {
                     val selCount = selectedCells.count { it }
-                    statusText.text = "Grilă ${gridCols}×${gridRows} — $selCount zone selectate"
+                    statusText.text = AppStrings.get().statusGridSelectedFmt.format(gridCols, gridRows, selCount)
                 }
             }
         }
@@ -399,9 +404,9 @@ class MainActivity : Activity(), SensorEventListener {
             maxLines = 2
             setPadding(dp(12), dp(6), dp(12), dp(6))
             text = if (gridMode) {
-                "Grilă ${gridCols}×${gridRows} — atinge sau glisează peste pătrățele"
+                AppStrings.get().statusGridReadyFmt.format(gridCols, gridRows)
             } else {
-                "Pregătit — poziționează chenarul peste camionul din față"
+                AppStrings.get().statusTruckReady
             }
         }
         root.addView(
@@ -419,7 +424,7 @@ class MainActivity : Activity(), SensorEventListener {
         }
 
         btnStopAlarm = Button(this).apply {
-            text = "OPREȘTE ALARMA (ține apăsat 1s)"
+            text = AppStrings.get().btnStopAlarm
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#D50000"))
             textSize = 15f
@@ -428,14 +433,14 @@ class MainActivity : Activity(), SensorEventListener {
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         stopHoldTriggered = false
-                        text = "ȚINE APĂSAT..."
+                        text = AppStrings.get().btnStopHold
                         mainHandler.postDelayed(stopHoldRunnable, 1000L)
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         mainHandler.removeCallbacks(stopHoldRunnable)
                         if (!stopHoldTriggered) {
-                            text = "OPREȘTE ALARMA (ține apăsat 1s)"
+                            text = AppStrings.get().btnStopAlarm
                         }
                         v.performClick()
                         true
@@ -453,11 +458,11 @@ class MainActivity : Activity(), SensorEventListener {
 
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btnArm = Button(this).apply {
-            text = "ARMEAZĂ"
+            text = AppStrings.get().btnArm
             setTextColor(Color.BLACK)
             setBackgroundColor(Color.parseColor("#00E676"))
             setOnClickListener {
-                if (armed) disarm("Dezarmat") else arm()
+                if (armed) disarm(AppStrings.get().disarmUser) else arm()
             }
         }
         btnDnd = Button(this).apply {
@@ -506,7 +511,7 @@ class MainActivity : Activity(), SensorEventListener {
             setPadding(0, dp(8), 0, dp(4))
         }
         labelModeTruck = TextView(this).apply {
-            text = "Regim Camion"
+            text = AppStrings.get().modeTruck
             textSize = 13f
             gravity = Gravity.END
         }
@@ -514,7 +519,8 @@ class MainActivity : Activity(), SensorEventListener {
             isChecked = gridMode
             setPadding(dp(10), 0, dp(10), 0)
             setOnCheckedChangeListener { _, isChecked ->
-                if (armed) disarm("Regim schimbat — rearmează")
+                val s = AppStrings.get()
+                if (armed) disarm(s.disarmModeChanged)
                 gridMode = isChecked
                 overlayView.gridMode = gridMode
                 overlayView.detections = emptyList()
@@ -524,14 +530,14 @@ class MainActivity : Activity(), SensorEventListener {
                 schedulePreviewAiIfNeeded()
                 statusText.text = if (gridMode) {
                     val cnt = overlayView.selectedCells.count { it }
-                    "Regim Mișcare ${gridCols}×${gridRows} — $cnt zone selectate"
+                    s.statusGridModeSelectedFmt.format(gridCols, gridRows, cnt)
                 } else {
-                    "Regim Camion — poziționează dreptunghiul peste remorcă"
+                    s.statusTruckMode
                 }
             }
         }
         labelModeGrid = TextView(this).apply {
-            text = "Regim Mișcare (grilă)"
+            text = AppStrings.get().modeGrid
             textSize = 13f
             gravity = Gravity.START
         }
@@ -545,17 +551,17 @@ class MainActivity : Activity(), SensorEventListener {
             setPadding(0, dp(2), 0, dp(2))
         }
         switchNight = Switch(this).apply {
-            text = "Noapte (stopuri roșii) "
+            text = AppStrings.get().switchNight
             setTextColor(Color.WHITE)
             setOnCheckedChangeListener { _, _ ->
-                if (armed) disarm("Mod schimbat — rearmează")
+                if (armed) disarm(AppStrings.get().disarmNightChanged)
             }
         }
         nightRow.addView(switchNight, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         controls.addView(nightRow)
 
         switchDim = Switch(this).apply {
-            text = "Ecran slab armat "
+            text = AppStrings.get().switchDim
             setTextColor(Color.WHITE)
             isChecked = true
             setPadding(0, dp(2), 0, dp(6))
@@ -572,7 +578,7 @@ class MainActivity : Activity(), SensorEventListener {
         labelCols = TextView(this).apply {
             setTextColor(Color.LTGRAY)
             textSize = 12f
-            text = "Coloane grilă: $gridCols"
+            text = AppStrings.get().gridColsFmt.format(gridCols)
         }
         seekCols = SeekBar(this).apply {
             max = 10 // 2..12
@@ -581,7 +587,7 @@ class MainActivity : Activity(), SensorEventListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val cols = progress + 2
                     gridCols = cols
-                    labelCols.text = "Coloane grilă: $cols"
+                    labelCols.text = AppStrings.get().gridColsFmt.format(cols)
                     overlayView.setGridSize(gridRows, gridCols, remapExisting = true)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -596,7 +602,7 @@ class MainActivity : Activity(), SensorEventListener {
         labelRows = TextView(this).apply {
             setTextColor(Color.LTGRAY)
             textSize = 12f
-            text = "Rânduri grilă: $gridRows"
+            text = AppStrings.get().gridRowsFmt.format(gridRows)
         }
         seekRows = SeekBar(this).apply {
             max = 14 // 2..16
@@ -605,7 +611,7 @@ class MainActivity : Activity(), SensorEventListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val rows = progress + 2
                     gridRows = rows
-                    labelRows.text = "Rânduri grilă: $rows"
+                    labelRows.text = AppStrings.get().gridRowsFmt.format(rows)
                     overlayView.setGridSize(gridRows, gridCols, remapExisting = true)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -622,14 +628,14 @@ class MainActivity : Activity(), SensorEventListener {
             setPadding(0, dp(4), 0, dp(6))
         }
         btnSelectAll = Button(this).apply {
-            text = "Selectează tot"
+            text = AppStrings.get().selectAll
             textSize = 12f
             setBackgroundColor(Color.parseColor("#2E2E2E"))
             setTextColor(Color.WHITE)
             setOnClickListener { overlayView.selectAllCells(true) }
         }
         btnClearAll = Button(this).apply {
-            text = "Golește tot"
+            text = AppStrings.get().clearAll
             textSize = 12f
             setBackgroundColor(Color.parseColor("#2E2E2E"))
             setTextColor(Color.WHITE)
@@ -640,7 +646,7 @@ class MainActivity : Activity(), SensorEventListener {
         gridControlsContainer.addView(gridBtnRow)
 
         aiStatusText = TextView(this).apply {
-            text = "AI: se încarcă modelul..."
+            text = AppStrings.get().aiLoading
             setTextColor(Color.parseColor("#FFAB00"))
             textSize = 12f
             setPadding(0, dp(2), 0, dp(2))
@@ -652,7 +658,7 @@ class MainActivity : Activity(), SensorEventListener {
             orientation = LinearLayout.HORIZONTAL
         }
         cbPerson = CheckBox(this).apply {
-            text = "Persoană"
+            text = AppStrings.get().catPerson
             textSize = 12f
             setTextColor(Color.WHITE)
             buttonTintList = tint
@@ -668,7 +674,7 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
         cbVehicle = CheckBox(this).apply {
-            text = "Auto/Veh"
+            text = AppStrings.get().cbVehicle
             textSize = 12f
             setTextColor(Color.WHITE)
             buttonTintList = tint
@@ -684,7 +690,7 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
         cbAnimal = CheckBox(this).apply {
-            text = "Animal"
+            text = AppStrings.get().catAnimal
             textSize = 12f
             setTextColor(Color.WHITE)
             buttonTintList = tint
@@ -704,8 +710,8 @@ class MainActivity : Activity(), SensorEventListener {
         aiCheckRow.addView(cbAnimal, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         gridControlsContainer.addView(aiCheckRow)
 
-        val aiHint = TextView(this).apply {
-            text = "Nebifat = alarmă la orice mișcare. Bifat = doar obiectele alese."
+        aiHint = TextView(this).apply {
+            text = AppStrings.get().aiHint
             setTextColor(Color.parseColor("#9E9E9E"))
             textSize = 11f
             setPadding(0, 0, 0, dp(4))
@@ -716,7 +722,7 @@ class MainActivity : Activity(), SensorEventListener {
         labelAiConf = TextView(this).apply {
             setTextColor(Color.LTGRAY)
             textSize = 12f
-            text = "Încredere minimă AI: $confPct%"
+            text = AppStrings.get().aiConfFmt.format(confPct)
         }
         seekAiConf = SeekBar(this).apply {
             max = 12 // 25..85%, step 5%
@@ -725,7 +731,7 @@ class MainActivity : Activity(), SensorEventListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val pct = 25 + progress * 5
                     aiMinConfidence = pct / 100f
-                    labelAiConf.text = "Încredere minimă AI: $pct%"
+                    labelAiConf.text = AppStrings.get().aiConfFmt.format(pct)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
@@ -746,7 +752,7 @@ class MainActivity : Activity(), SensorEventListener {
         labelSensitivity = TextView(this).apply {
             setTextColor(Color.LTGRAY)
             textSize = 12f
-            text = "Prag mișcare (sensibilitate): ${sensitivityThreshold.toInt()}%"
+            text = AppStrings.get().sensitivityFmt.format(sensitivityThreshold.toInt())
         }
         val seekSensitivity = SeekBar(this).apply {
             max = 55 // 5..60%
@@ -755,7 +761,7 @@ class MainActivity : Activity(), SensorEventListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     sensitivityThreshold = (progress + 5).toFloat()
                     overlayView.activeMotionThreshold = sensitivityThreshold
-                    labelSensitivity.text = "Prag mișcare (sensibilitate): ${sensitivityThreshold.toInt()}%"
+                    labelSensitivity.text = AppStrings.get().sensitivityFmt.format(sensitivityThreshold.toInt())
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
@@ -769,7 +775,7 @@ class MainActivity : Activity(), SensorEventListener {
         labelDebounce = TextView(this).apply {
             setTextColor(Color.LTGRAY)
             textSize = 12f
-            text = "Confirmare: %.1f s".format(confirmMs / 1000f)
+            text = AppStrings.get().confirmFmt.format(confirmMs / 1000f)
         }
         val seekDebounce = SeekBar(this).apply {
             max = 9 // 0.5..5.0 s
@@ -778,7 +784,7 @@ class MainActivity : Activity(), SensorEventListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val sec = (progress + 1) * 0.5f
                     confirmMs = (sec * 1000f).toLong()
-                    labelDebounce.text = "Confirmare: %.1f s".format(sec)
+                    labelDebounce.text = AppStrings.get().confirmFmt.format(sec)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
@@ -792,7 +798,7 @@ class MainActivity : Activity(), SensorEventListener {
         labelGyro = TextView(this).apply {
             setTextColor(Color.LTGRAY)
             textSize = 12f
-            text = "Filtru balans cabină: %.2f rad/s".format(gyroThreshold)
+            text = AppStrings.get().gyroFmt.format(gyroThreshold)
         }
         val seekGyro = SeekBar(this).apply {
             max = 19 // 0.02..0.40 rad/s
@@ -800,7 +806,7 @@ class MainActivity : Activity(), SensorEventListener {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     gyroThreshold = (progress + 1) * 0.02f
-                    labelGyro.text = "Filtru balans cabină: %.2f rad/s".format(gyroThreshold)
+                    labelGyro.text = AppStrings.get().gyroFmt.format(gyroThreshold)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
@@ -811,6 +817,20 @@ class MainActivity : Activity(), SensorEventListener {
         controls.addView(labelGyro)
         controls.addView(seekGyro)
 
+        btnLanguage = Button(this).apply {
+            textSize = 12f
+            setBackgroundColor(Color.parseColor("#2E2E2E"))
+            setTextColor(Color.WHITE)
+            text = AppStrings.get().btnLanguageFmt.format(AppStrings.current.nativeName)
+            setOnClickListener { showLanguageDialog() }
+        }
+        controls.addView(
+            btnLanguage,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply {
+                topMargin = dp(8)
+            }
+        )
+
         scroll.addView(controls)
         root.addView(
             scroll,
@@ -820,6 +840,65 @@ class MainActivity : Activity(), SensorEventListener {
         setContentView(root)
         updateModeUi()
         updateDndButton()
+    }
+
+    private fun showLanguageDialog() {
+        val langs = AppLang.entries.toTypedArray()
+        val names = langs.map { it.nativeName }.toTypedArray()
+        val checkedIdx = langs.indexOf(AppStrings.current).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(AppStrings.get().langDialogTitle)
+            .setSingleChoiceItems(names, checkedIdx) { dialog, which ->
+                val chosen = langs[which]
+                if (chosen != AppStrings.current) {
+                    AppStrings.current = chosen
+                    prefs.edit().putString("lang", chosen.code).apply()
+                    applyLanguage()
+                }
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    private fun applyLanguage() {
+        val s = AppStrings.get()
+        btnLanguage.text = s.btnLanguageFmt.format(AppStrings.current.nativeName)
+        if (!stopHoldTriggered) {
+            btnStopAlarm.text = s.btnStopAlarm
+        }
+        btnArm.text = if (armed) s.btnDisarm else s.btnArm
+        updateDndButton()
+        labelModeTruck.text = s.modeTruck
+        labelModeGrid.text = s.modeGrid
+        switchNight.text = s.switchNight
+        switchDim.text = s.switchDim
+        labelCols.text = s.gridColsFmt.format(gridCols)
+        labelRows.text = s.gridRowsFmt.format(gridRows)
+        btnSelectAll.text = s.selectAll
+        btnClearAll.text = s.clearAll
+        val err = aiError
+        aiStatusText.text = when {
+            aiReady -> s.aiReady
+            err != null -> s.aiErrorFmt.format(err)
+            else -> s.aiLoading
+        }
+        cbPerson.text = s.catPerson
+        cbVehicle.text = s.cbVehicle
+        cbAnimal.text = s.catAnimal
+        aiHint.text = s.aiHint
+        labelAiConf.text = s.aiConfFmt.format((aiMinConfidence * 100f).toInt())
+        labelSensitivity.text = s.sensitivityFmt.format(sensitivityThreshold.toInt())
+        labelDebounce.text = s.confirmFmt.format(confirmMs / 1000f)
+        labelGyro.text = s.gyroFmt.format(gyroThreshold)
+        if (!armed && !alarmActive) {
+            statusText.text = if (gridMode) {
+                val cnt = overlayView.selectedCells.count { it }
+                s.statusGridModeSelectedFmt.format(gridCols, gridRows, cnt)
+            } else {
+                s.statusTruckMode
+            }
+        }
+        overlayView.invalidate()
     }
 
     private fun updateModeUi() {
@@ -873,7 +952,7 @@ class MainActivity : Activity(), SensorEventListener {
         mainHandler.removeCallbacks(analysisRunnable)
         mainHandler.removeCallbacks(previewAiRunnable)
         if (!alarmActive && armed) {
-            disarm("Oprit — aplicația a trecut în fundal")
+            disarm(AppStrings.get().disarmBackground)
         }
         closeCamera()
         stopCameraThread()
@@ -911,7 +990,7 @@ class MainActivity : Activity(), SensorEventListener {
         ) {
             if (textureView.isAvailable) openCamera()
         } else {
-            statusText.text = "Permisiunea Cameră a fost refuzată"
+            statusText.text = AppStrings.get().camPermDenied
         }
     }
 
@@ -919,7 +998,8 @@ class MainActivity : Activity(), SensorEventListener {
         checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     private fun updateDndButton() {
-        btnDnd.text = if (notificationManager.isNotificationPolicyAccessGranted) "DND: OK" else "Permite DND"
+        val s = AppStrings.get()
+        btnDnd.text = if (notificationManager.isNotificationPolicyAccessGranted) s.dndOk else s.dndAllow
     }
 
     private fun updateZoomButtonStyles() {
@@ -990,7 +1070,7 @@ class MainActivity : Activity(), SensorEventListener {
 
     private fun switchPreset(label: String, ratio: Float) {
         if (backCameras.isEmpty()) return
-        if (armed) disarm("Zoom schimbat — rearmează")
+        if (armed) disarm(AppStrings.get().disarmZoomChanged)
         selectedPresetLabel = label
         updateZoomButtonStyles()
 
@@ -1130,14 +1210,14 @@ class MainActivity : Activity(), SensorEventListener {
                     camera.close()
                     if (cameraDevice === camera) cameraDevice = null
                     runOnUiThread {
-                        statusText.text = "Eroare cameră (cod $error)"
+                        statusText.text = AppStrings.get().camErrorFmt.format(error)
                     }
                 }
             }, cameraHandler)
         } catch (e: SecurityException) {
-            statusText.text = "Lipsește permisiunea cameră"
+            statusText.text = AppStrings.get().camPermMissing
         } catch (e: CameraAccessException) {
-            statusText.text = "Cameră indisponibilă"
+            statusText.text = AppStrings.get().camUnavailable
         }
     }
 
@@ -1208,7 +1288,7 @@ class MainActivity : Activity(), SensorEventListener {
                     }
 
                     override fun onConfigureFailed(session: CameraCaptureSession) {
-                        statusText.text = "Configurare previzualizare eșuată"
+                        statusText.text = AppStrings.get().camPreviewFailed
                     }
                 }
             )
@@ -1362,19 +1442,20 @@ class MainActivity : Activity(), SensorEventListener {
 
                 if (isArmedScan && bestMatch != null) {
                     lastAiMatchTimeMs = now
-                    lastAiMatchSummary = "${bestMatch.category.displayRo} ${(bestMatch.confidence * 100).toInt()}%"
+                    lastAiMatchSummary = "${AppStrings.categoryName(bestMatch.category)} ${(bestMatch.confidence * 100).toInt()}%"
                 }
             }
         }
     }
 
     private fun arm() {
+        val s = AppStrings.get()
         val bmp = ensureAnalysisBitmap() ?: run {
-            statusText.text = "Camera nu este pregătită"
+            statusText.text = s.camNotReady
             return
         }
         if (textureView.getBitmap(bmp) == null) {
-            statusText.text = "Nu pot captura cadrul de referință"
+            statusText.text = s.camRefFailed
             return
         }
 
@@ -1384,11 +1465,11 @@ class MainActivity : Activity(), SensorEventListener {
         if (gridMode) {
             val selCopy = overlayView.selectedCells.copyOf()
             if (!selCopy.any { it }) {
-                statusText.text = "Selectează cel puțin un pătrățel din grilă"
+                statusText.text = s.gridSelectOne
                 return
             }
             if (isAnyAiFilterEnabled() && !aiReady) {
-                statusText.text = "Modelul AI nu este gata: ${aiError ?: "se încarcă..."}"
+                statusText.text = s.aiNotReadyFmt.format(aiError ?: s.aiLoadingShort)
                 return
             }
 
@@ -1437,7 +1518,7 @@ class MainActivity : Activity(), SensorEventListener {
             }
 
             if (switchNight.isChecked && redCount < 5) {
-                statusText.text = "Mod Noapte: încadrează stopurile roșii în chenar (detectați doar $redCount px)"
+                statusText.text = s.nightNoRedFmt.format(redCount)
                 return
             }
 
@@ -1459,7 +1540,7 @@ class MainActivity : Activity(), SensorEventListener {
         overlayView.invalidate()
 
         setControlsLocked(true)
-        btnArm.text = "DEZARMEAZĂ"
+        btnArm.text = s.btnDisarm
         btnArm.setBackgroundColor(Color.parseColor("#FFAB00"))
         if (switchDim.isChecked) setScreenBrightness(0.05f)
 
@@ -1481,7 +1562,7 @@ class MainActivity : Activity(), SensorEventListener {
         overlayView.invalidate()
 
         setControlsLocked(false)
-        btnArm.text = "ARMEAZĂ"
+        btnArm.text = AppStrings.get().btnArm
         btnArm.isEnabled = true
         btnArm.setBackgroundColor(Color.parseColor("#00E676"))
         setScreenBrightness(-1f)
@@ -1602,7 +1683,7 @@ class MainActivity : Activity(), SensorEventListener {
                 if (overThresholdStartMs == 0L) overThresholdStartMs = now
                 if (now - overThresholdStartMs >= confirmMs) {
                     startAlarm()
-                    statusText.text = "ALARMĂ! %s | Mișcare %.1f%%".format(lastAiMatchSummary, maxScore)
+                    statusText.text = AppStrings.get().alarmGridAiFmt.format(lastAiMatchSummary, maxScore)
                     return
                 }
             } else {
@@ -1615,7 +1696,7 @@ class MainActivity : Activity(), SensorEventListener {
                     val rr = (maxCellIdx / armedGridCols) + 1
                     val cc = (maxCellIdx % armedGridCols) + 1
                     startAlarm()
-                    statusText.text = "ALARMĂ! Mișcare %.1f%% (zona R%d,C%d)".format(maxScore, rr, cc)
+                    statusText.text = AppStrings.get().alarmGridZoneFmt.format(maxScore, rr, cc)
                     return
                 }
             } else {
@@ -1623,11 +1704,12 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
 
+        val s = AppStrings.get()
         val holdSec = if (overThresholdStartMs > 0L) (now - overThresholdStartMs) / 1000f else 0f
-        val cabState = if (shaking) "BALANS" else "OK"
+        val cabState = if (shaking) s.cabShaking else s.cabOk
         statusText.text = if (useAi) {
             val aiInfo = if ((now - lastAiMatchTimeMs) <= AI_MATCH_HOLD_MS) lastAiMatchSummary else "-"
-            "GRILĂ | %.1f%%/%.0f%% | AI: %s | %.1fs/%.1fs | %s".format(
+            s.statusGridLiveAiFmt.format(
                 maxScore,
                 sensitivityThreshold,
                 aiInfo,
@@ -1636,7 +1718,7 @@ class MainActivity : Activity(), SensorEventListener {
                 cabState
             )
         } else {
-            "GRILĂ | %.1f%%/%.0f%% | %.1fs/%.1fs | %s".format(
+            s.statusGridLiveFmt.format(
                 maxScore,
                 sensitivityThreshold,
                 holdSec,
@@ -1720,16 +1802,17 @@ class MainActivity : Activity(), SensorEventListener {
             val elapsed = now - overThresholdStartMs
             if (elapsed >= confirmMs) {
                 startAlarm()
-                statusText.text = "ALARMĂ! Mișcare %.1f%% (prag %.0f%%)".format(metric, sensitivityThreshold)
+                statusText.text = AppStrings.get().alarmTruckFmt.format(metric, sensitivityThreshold)
                 return
             }
         } else {
             overThresholdStartMs = 0L
         }
 
+        val s = AppStrings.get()
         val holdSec = if (overThresholdStartMs > 0L) (now - overThresholdStartMs) / 1000f else 0f
-        val cabState = if (shaking) "BALANS" else "OK"
-        statusText.text = "CAMION | %.1f%%/%.0f%% | %.1fs/%.1fs | %s".format(
+        val cabState = if (shaking) s.cabShaking else s.cabOk
+        statusText.text = s.statusTruckLiveFmt.format(
             metric,
             sensitivityThreshold,
             holdSec,
@@ -1750,7 +1833,7 @@ class MainActivity : Activity(), SensorEventListener {
         } catch (_: Exception) {
         }
         btnStopAlarm.visibility = View.VISIBLE
-        btnStopAlarm.text = "OPREȘTE ALARMA (ține apăsat 1s)"
+        btnStopAlarm.text = AppStrings.get().btnStopAlarm
         btnArm.isEnabled = false
 
         try {
@@ -1807,7 +1890,7 @@ class MainActivity : Activity(), SensorEventListener {
                 track = createdTrack
 
                 if (createdTrack.state != AudioTrack.STATE_INITIALIZED) {
-                    throw IllegalStateException("AudioTrack neinițializat (state=${createdTrack.state})")
+                    throw IllegalStateException(AppStrings.get().audioNotInitFmt.format(createdTrack.state))
                 }
 
                 createdTrack.play()
@@ -1827,13 +1910,13 @@ class MainActivity : Activity(), SensorEventListener {
                     }
                     val written = createdTrack.write(buffer, 0, chunkSamples)
                     if (written < 0) {
-                        throw IllegalStateException("AudioTrack.write eșuat (cod $written)")
+                        throw IllegalStateException(AppStrings.get().audioWriteFailedFmt.format(written))
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     if (alarmActive && !isFinishing && !isDestroyed) {
-                        statusText.text = "Eroare sunet: ${e.javaClass.simpleName}: ${e.message}"
+                        statusText.text = AppStrings.get().audioErrorFmt.format(e.javaClass.simpleName, e.message ?: "")
                     }
                 }
             } finally {

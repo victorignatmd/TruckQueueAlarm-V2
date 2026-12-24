@@ -42,7 +42,8 @@ class ObjectDetectorHelper {
 
     @Synchronized
     fun initialize(context: Context): String? {
-        if (closed) return "Detector închis"
+        val s = AppStrings.get()
+        if (closed) return s.detClosed
         if (interpreter != null) return null
         return try {
             labels = context.assets.open("labelmap.txt").bufferedReader().use { it.readLines() }
@@ -57,7 +58,7 @@ class ObjectDetectorHelper {
             val inShape = inTensor.shape()
             if (inShape.size != 4 || inShape[3] != 3) {
                 interp.close()
-                return "Formă intrare invalidă: ${inShape.contentToString()}"
+                return s.detBadInputFmt.format(inShape.contentToString())
             }
             inputH = inShape[1]
             inputW = inShape[2]
@@ -71,19 +72,19 @@ class ObjectDetectorHelper {
 
             if (interp.getOutputTensorCount() < 3) {
                 interp.close()
-                return "Modelul are prea puține ieșiri"
+                return s.detTooFewOutputs
             }
             val locShape = interp.getOutputTensor(0).shape()
             if (locShape.size != 3 || locShape[2] != 4) {
                 interp.close()
-                return "Formă ieșire locații invalidă: ${locShape.contentToString()}"
+                return s.detBadLocFmt.format(locShape.contentToString())
             }
             maxDetections = locShape[1]
             hasNumDetections = interp.getOutputTensorCount() >= 4
             interpreter = interp
             null
         } catch (e: Exception) {
-            e.message ?: "Eroare necunoscută la încărcarea modelului"
+            e.message ?: s.detUnknownErr
         }
     }
 

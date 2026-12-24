@@ -247,7 +247,7 @@ class OverlayView(context: Context) : View(context) {
             detBoxPaint.strokeWidth = (if (det.matched) 3.5f else 2f) * density
             canvas.drawRect(l, t, r, b, detBoxPaint)
 
-            val label = "${det.category.displayRo} ${(det.confidence * 100).toInt()}%"
+            val label = "${AppStrings.categoryName(det.category)} ${(det.confidence * 100).toInt()}%"
             val tw = detTextPaint.measureText(label)
             val bgTop = if (t - textH >= 0f) t - textH else t
             val bgBottom = bgTop + textH
